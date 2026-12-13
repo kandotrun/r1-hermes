@@ -15,6 +15,16 @@ jobs:
         python-version: ['3.10', '3.11', '3.12']
     steps:
       - uses: actions/checkout@v4
+      # pip-audit's cache needs a filelock release that requires Python 3.11+.
+      - uses: actions/setup-python@v5
+        if: matrix.python-version == '3.10'
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated audit tooling for the Python 3.10 job
+        if: matrix.python-version == '3.10'
+        run: |
+          python -m venv "$RUNNER_TEMP/audit"
+          "$RUNNER_TEMP/audit/bin/python" -m pip install --upgrade pip "pip-audit>=2.7"
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -39,7 +49,11 @@ jobs:
           assert scripts, "missing r1-hermes console script"
           PY
           python -m pip check
+      - name: Audit Python 3.10 dependencies with modern tooling
+        if: matrix.python-version == '3.10'
+        run: bash scripts/audit-python310.sh "$RUNNER_TEMP/audit/bin/python"
       - name: Dependency audit
+        if: matrix.python-version != '3.10'
         run: |
           python -m pip_audit . --strict --progress-spinner off
           python -m pip_audit --local --progress-spinner off --skip-editable
