@@ -220,6 +220,26 @@ def serialized_audit_logs(caplog) -> str:
     return "\n".join(record.getMessage() for record in caplog.records)
 
 
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "authenticated_idle_timeout_seconds",
+        "authenticated_max_lifetime_seconds",
+        "chat_run_timeout_seconds",
+        "chat_heartbeat_interval_seconds",
+    ],
+)
+@pytest.mark.parametrize("duration", [float("nan"), float("inf"), float("-inf")])
+def test_adapter_rejects_nonfinite_durations(tmp_path, setting, duration):
+    config = R1HermesConfig(
+        gateway_token=STRONG_GATEWAY_TOKEN,
+        state_dir=tmp_path,
+        **{setting: duration},
+    )
+    with pytest.raises(ValueError, match=setting):
+        R1HermesAdapter(config, message_handler=FakeHermesSink())
+
+
 def test_adapter_rejects_weak_gateway_token_without_echoing_value(tmp_path):
     weak_token = "gateway-secret"
 
