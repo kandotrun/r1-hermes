@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import math
 import os
 import re
 import secrets
@@ -2056,14 +2057,14 @@ def _validate_config(config: R1HermesConfig) -> None:
         raise ValueError("authenticated_connection_limit must be at least 1")
     if config.authenticated_per_device_connection_limit < 1:
         raise ValueError("authenticated_per_device_connection_limit must be at least 1")
-    if config.authenticated_idle_timeout_seconds <= 0:
-        raise ValueError("authenticated_idle_timeout_seconds must be greater than 0")
-    if config.authenticated_max_lifetime_seconds <= 0:
-        raise ValueError("authenticated_max_lifetime_seconds must be greater than 0")
-    if config.chat_run_timeout_seconds <= 0:
-        raise ValueError("chat_run_timeout_seconds must be greater than 0")
-    if config.chat_heartbeat_interval_seconds <= 0:
-        raise ValueError("chat_heartbeat_interval_seconds must be greater than 0")
+    for field, duration in (
+        ("authenticated_idle_timeout_seconds", config.authenticated_idle_timeout_seconds),
+        ("authenticated_max_lifetime_seconds", config.authenticated_max_lifetime_seconds),
+        ("chat_run_timeout_seconds", config.chat_run_timeout_seconds),
+        ("chat_heartbeat_interval_seconds", config.chat_heartbeat_interval_seconds),
+    ):
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError(f"{field} must be greater than 0 and finite")
     if config.outbound_text_max_chars < 1:
         raise ValueError("outbound_text_max_chars must be at least 1")
     if config.outbound_event_max_bytes < 1:

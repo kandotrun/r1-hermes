@@ -20,8 +20,11 @@ class FakeQrImage:
 
 
 class FakeQrCodeModule:
+    PyPNGImage = FakeQrImage
+
     @staticmethod
-    def make(_payload):
+    def make(_payload, *, image_factory):
+        assert image_factory is FakeQrImage
         return FakeQrImage()
 
 
@@ -29,6 +32,7 @@ class FakeQrCodeModule:
 def fake_qrcode(monkeypatch):
     FakeQrImage.save_calls = []
     monkeypatch.setitem(sys.modules, "qrcode", FakeQrCodeModule())
+    monkeypatch.setitem(sys.modules, "qrcode.image.pure", FakeQrCodeModule())
 
 
 def test_write_qr_png_creates_owner_only_file_and_new_parent(tmp_path):
@@ -38,7 +42,7 @@ def test_write_qr_png_creates_owner_only_file_and_new_parent(tmp_path):
 
     assert written == output
     assert output.read_bytes() == b"fake-qr-png"
-    assert FakeQrImage.save_calls == [{"format": "PNG"}]
+    assert FakeQrImage.save_calls == [{"kind": "PNG"}]
     assert stat.S_IMODE(output.stat().st_mode) == 0o600
     assert stat.S_IMODE(output.parent.stat().st_mode) == 0o700
 
@@ -63,5 +67,5 @@ def test_write_qr_png_force_overwrites_with_owner_only_permissions(tmp_path):
     write_qr_png("dummy-payload", output, overwrite=True)
 
     assert output.read_bytes() == b"fake-qr-png"
-    assert FakeQrImage.save_calls == [{"format": "PNG"}]
+    assert FakeQrImage.save_calls == [{"kind": "PNG"}]
     assert stat.S_IMODE(output.stat().st_mode) == 0o600

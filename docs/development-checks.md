@@ -1,6 +1,18 @@
 # Development checks
 
-Run the local checks below before opening a release or CI hardening pull request:
+Run the local checks below with Python 3.11 or later before opening a release or CI hardening pull request.
+On Python 3.10, use the same checks and replace the two audit commands with this sequence.
+It keeps the audit tool's cache dependencies in a separate environment while checking the
+runtime resolution and the full installed package list from Python 3.10.
+
+```bash
+audit_dir=$(mktemp -d)
+python3.12 -m venv "$audit_dir"
+"$audit_dir/bin/python" -m pip install --upgrade pip 'pip-audit>=2.7'
+bash scripts/audit-python310.sh "$audit_dir/bin/python"
+```
+
+## Local checks
 
 ```bash
 python -m pip install -e '.[dev,qr]'
