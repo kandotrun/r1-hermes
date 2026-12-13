@@ -36,6 +36,7 @@ def write_qr_png(payload: str, output_path: Path, *, overwrite: bool = False) ->
     """Write a QR PNG. The payload contains a bearer token; protect the file."""
     try:
         import qrcode
+        from qrcode.image.pure import PyPNGImage
     except ImportError as exc:  # pragma: no cover - optional dependency
         raise RuntimeError("Install qrcode support with: pip install 'r1-hermes[qr]'") from exc
 
@@ -43,14 +44,14 @@ def write_qr_png(payload: str, output_path: Path, *, overwrite: bool = False) ->
     if output_path.exists() and not overwrite:
         raise FileExistsError(str(output_path))
 
-    img = qrcode.make(payload)
+    img = qrcode.make(payload, image_factory=PyPNGImage)
 
     if overwrite:
         tmp_path = output_path.with_name(f".{output_path.name}.{os.getpid()}.tmp")
         fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, OWNER_READ_WRITE)
         try:
             with os.fdopen(fd, "wb") as handle:
-                img.save(handle, format="PNG")
+                img.save(handle, kind="PNG")
             tmp_path.chmod(OWNER_READ_WRITE)
             tmp_path.replace(output_path)
         except Exception:
@@ -59,7 +60,7 @@ def write_qr_png(payload: str, output_path: Path, *, overwrite: bool = False) ->
     else:
         fd = os.open(output_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, OWNER_READ_WRITE)
         with os.fdopen(fd, "wb") as handle:
-            img.save(handle, format="PNG")
+            img.save(handle, kind="PNG")
 
     output_path.chmod(OWNER_READ_WRITE)
     return output_path
