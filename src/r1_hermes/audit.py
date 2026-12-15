@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import time
 from typing import Any
 
@@ -49,11 +50,13 @@ def audit_log(level: str, event: str, **fields: Any) -> None:
             payload[key] = safe_value
     AUDIT_LOGGER.log(
         _LEVELS.get(normalized_level, logging.INFO),
-        json.dumps(payload, sort_keys=True, separators=(",", ":")),
+        json.dumps(payload, allow_nan=False, sort_keys=True, separators=(",", ":")),
     )
 
 
 def _json_safe_value(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
     if value is None or isinstance(value, str | int | float | bool):
         return value
     if isinstance(value, tuple | list):
