@@ -69,3 +69,19 @@ def test_write_qr_png_force_overwrites_with_owner_only_permissions(tmp_path):
     assert output.read_bytes() == b"fake-qr-png"
     assert FakeQrImage.save_calls == [{"kind": "PNG"}]
     assert stat.S_IMODE(output.stat().st_mode) == 0o600
+
+
+def test_failed_overwrite_preserves_qr_and_removes_partial_png(tmp_path, monkeypatch):
+    output = tmp_path / "pairing.png"
+    output.write_bytes(b"previous")
+
+    def fail_save(self, target, **kwargs):
+        target.write(b"partial")
+        raise OSError("write interrupted")
+
+    monkeypatch.setattr(FakeQrImage, "save", fail_save)
+    with pytest.raises(OSError, match="write interrupted"):
+        write_qr_png("dummy-payload", output, overwrite=True)
+
+    assert output.read_bytes() == b"previous"
+    assert list(tmp_path.iterdir()) == [output]
