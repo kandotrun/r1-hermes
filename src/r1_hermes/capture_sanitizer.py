@@ -241,8 +241,9 @@ def _validate_qr_payload(frame: Mapping[str, Any]) -> None:
         raise CaptureSchemaError("QR token must use a public dummy value")
     if frame.get("protocol") not in {"ws", "wss"}:
         raise CaptureSchemaError("QR protocol must be ws or wss")
-    if not isinstance(frame.get("port"), int):
-        raise CaptureSchemaError("QR port must be an integer")
+    port = frame.get("port")
+    if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):
+        raise CaptureSchemaError("QR port must be an integer between 1 and 65535")
     ips = frame.get("ips")
     if not isinstance(ips, list) or not all(isinstance(item, str) for item in ips):
         raise CaptureSchemaError("QR ips must be a string array")

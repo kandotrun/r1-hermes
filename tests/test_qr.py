@@ -1,10 +1,12 @@
+import json
 import stat
 import sys
 from pathlib import Path
 
 import pytest
 
-from r1_hermes.qr import write_qr_png
+from r1_hermes.qr import build_pairing_payload, write_qr_png
+from tests.token_fixtures import STRONG_GATEWAY_TOKEN
 
 
 class FakeQrImage:
@@ -85,3 +87,17 @@ def test_failed_overwrite_preserves_qr_and_removes_partial_png(tmp_path, monkeyp
 
     assert output.read_bytes() == b"previous"
     assert list(tmp_path.iterdir()) == [output]
+
+
+@pytest.mark.parametrize("port", [0, -1, 65536, True, False])
+def test_build_pairing_payload_rejects_invalid_ports(port):
+    with pytest.raises(ValueError, match="port must be an integer between 1 and 65535"):
+        build_pairing_payload(hosts=["127.0.0.1"], port=port, token=STRONG_GATEWAY_TOKEN)
+
+
+@pytest.mark.parametrize("port", [1, 18789, 65535])
+def test_build_pairing_payload_accepts_valid_port_bounds(port):
+    payload = json.loads(
+        build_pairing_payload(hosts=["127.0.0.1"], port=port, token=STRONG_GATEWAY_TOKEN)
+    )
+    assert payload["port"] == port

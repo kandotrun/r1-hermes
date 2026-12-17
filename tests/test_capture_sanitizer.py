@@ -206,3 +206,18 @@ def test_capture_sanitizer_module_command_writes_valid_public_fixture(tmp_path) 
         sanitized,
         forbidden_values=(RAW_GATEWAY_TOKEN, RAW_DEVICE_TOKEN, RAW_DEVICE_ID, RAW_PROMPT),
     )
+
+
+@pytest.mark.parametrize("port", [True, False, 0, -1, 65536])
+def test_validate_sanitized_capture_rejects_invalid_qr_ports(port: object) -> None:
+    with pytest.raises(CaptureSchemaError, match="QR port must be an integer between 1 and 65535"):
+        validate_sanitized_capture(
+            {
+                "type": "clawdbot-gateway",
+                "version": 1,
+                "token": DUMMY_GATEWAY_TOKEN,
+                "protocol": "ws",
+                "port": port,
+                "ips": ["100.64.0.10"],
+            }
+        )
