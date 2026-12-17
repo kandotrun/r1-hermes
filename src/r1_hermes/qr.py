@@ -17,6 +17,8 @@ def build_pairing_payload(
 ) -> str:
     if protocol not in {"ws", "wss"}:
         raise ValueError("protocol must be 'ws' or 'wss'")
+    if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):
+        raise ValueError("port must be an integer between 1 and 65535")
     host_list = [h.strip() for h in hosts if h and h.strip()]
     if not host_list:
         raise ValueError("at least one host/IP is required")
