@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import math
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -110,6 +111,8 @@ class HermesCliRunner:
     process_factory: ProcessFactory | None = None
 
     def __post_init__(self) -> None:
+        if not math.isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be finite and positive")
         requested = validate_toolsets(
             self.toolsets,
             allow_high_impact_toolsets=self.allow_high_impact_toolsets,
