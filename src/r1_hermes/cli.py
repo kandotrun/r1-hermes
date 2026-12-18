@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import ipaddress
 import logging
+import math
 import os
 import secrets
 import socket
@@ -498,6 +499,8 @@ def main() -> None:
     )
 
     args = parser.parse_args()
+    if args.command == "hermes" and (not math.isfinite(args.timeout) or args.timeout <= 0):
+        parser.error("--timeout must be finite and positive")
     if args.command in {"payload", "qr", "probe"}:
         if not args.token:
             raise SystemExit("--token or R1_HERMES_GATEWAY_TOKEN is required")

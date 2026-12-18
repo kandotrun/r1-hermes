@@ -1103,3 +1103,13 @@ def test_server_command_reports_invalid_concurrency_without_traceback(monkeypatc
 
     with pytest.raises(SystemExit, match="global_concurrency must be at least 1"):
         cli.main()
+
+
+@pytest.mark.parametrize("timeout", ["nan", "inf", "0", "-1"])
+def test_hermes_timeout_reports_usage_error_without_traceback(monkeypatch, capsys, timeout):
+    monkeypatch.setattr("sys.argv", ["r1-hermes", "hermes", "--timeout", timeout])
+    monkeypatch.delenv("R1_HERMES_GATEWAY_TOKEN", raising=False)
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2
+    assert "--timeout must be finite and positive" in capsys.readouterr().err
