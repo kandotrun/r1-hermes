@@ -312,3 +312,9 @@ def test_session_name_is_stable_and_shell_safe():
     assert first.startswith("r1-hermes-")
     assert all(ch.isalnum() or ch in "-_" for ch in first)
     assert len(first) <= 80
+
+
+@pytest.mark.parametrize("timeout", [0, -1, float("nan"), float("inf"), -float("inf")])
+def test_runner_rejects_unusable_timeout_before_starting_a_process(timeout):
+    with pytest.raises(ValueError, match="timeout_seconds"):
+        HermesCliRunner(timeout_seconds=timeout)
