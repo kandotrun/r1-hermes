@@ -396,3 +396,20 @@ def test_mixed_text_and_media_content_is_not_silently_dropped():
 
     assert exc_info.value.code == "UNSUPPORTED_MEDIA"
     assert "DUMMY_IMAGE" not in str(exc_info.value)
+
+
+def test_interleaved_text_aliases_keep_unicode_order_and_skip_blank_parts():
+    request = parse_chat_send_params(
+        {
+            "content": [
+                {"type": "input_text", "text": "  東京  "},
+                {"type": "text", "text": " \n "},
+                {"type": "text", "text": "から 京都"},
+                {"type": "input_text", "text": " 🚅 "},
+            ],
+            "sessionKey": "mixed-session",
+            "runId": "mixed-run",
+        }
+    )
+
+    assert request.message == "東京 から 京都 🚅"
