@@ -433,6 +433,22 @@ def test_interleaved_text_aliases_keep_unicode_order_and_skip_blank_parts():
             ]
         },
         {
+            "content": [
+                {
+                    "type": "image",
+                    "mediaType": "image/png",
+                    "image": {
+                        "file": {
+                            "image_url": {
+                                "mime_type": "image/tiff",
+                                "url": f"data:image/png;base64,{PUBLIC_TINY_PNG_BASE64}",
+                            }
+                        }
+                    },
+                }
+            ]
+        },
+        {
             "attachments": [
                 {
                     "type": "image",

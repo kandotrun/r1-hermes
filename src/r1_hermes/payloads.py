@@ -422,13 +422,7 @@ def _image_attachment_from_mapping(
         if content_type in MEDIA_CONTENT_TYPES or content_type not in TEXT_CONTENT_TYPES:
             _raise_unsupported_media()
 
-    raw_mime = _first_text((item, IMAGE_MIME_KEYS))
-    if raw_mime is not None:
-        explicit_mime = _normalize_image_mime(raw_mime)
-        if explicit_mime is None:
-            _raise_unsupported_media()
-    else:
-        explicit_mime = fallback_mime
+    explicit_mime = _resolve_explicit_image_mime(item, fallback_mime=fallback_mime)
     filename = _attachment_filename(item) or fallback_filename
 
     for key in IMAGE_DATA_KEYS:
@@ -464,6 +458,20 @@ def _image_attachment_from_mapping(
     _raise_unsupported_media()
 
 
+def _resolve_explicit_image_mime(
+    item: Mapping[str, Any],
+    *,
+    fallback_mime: str | None = None,
+) -> str | None:
+    raw_mime = _first_text((item, IMAGE_MIME_KEYS))
+    if raw_mime is None:
+        return fallback_mime
+    explicit_mime = _normalize_image_mime(raw_mime)
+    if explicit_mime is None:
+        _raise_unsupported_media()
+    return explicit_mime
+
+
 def _image_attachment_from_url_value(
     value: Any,
     *,
@@ -472,7 +480,7 @@ def _image_attachment_from_url_value(
     filename: str | None = None,
 ) -> ImageAttachment:
     if isinstance(value, Mapping):
-        nested_mime = _normalize_image_mime(_first_text((value, IMAGE_MIME_KEYS))) or explicit_mime
+        nested_mime = _resolve_explicit_image_mime(value, fallback_mime=explicit_mime)
         nested_filename = _attachment_filename(value) or filename
         url = _first_text((value, ("url", "uri", "image_url")))
         if url is None:
