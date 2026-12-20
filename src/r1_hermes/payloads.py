@@ -66,6 +66,7 @@ IMAGE_MIME_KEYS = (
     "content_type",
 )
 IMAGE_FILENAME_KEYS = ("filename", "fileName", "name")
+_MAX_IMAGE_NESTING_DEPTH = 4
 SUPPORTED_IMAGE_MIME_TYPES = {"image/gif", "image/jpeg", "image/png", "image/webp"}
 IMAGE_MIME_EXTENSIONS = {
     "image/gif": "gif",
@@ -410,14 +411,25 @@ def _image_attachment_from_mapping(
     item: Mapping[str, Any],
     *,
     source_path: str,
+    fallback_mime: str | None = None,
+    fallback_filename: str | None = None,
+    _depth: int = 0,
 ) -> ImageAttachment:
+    if _depth > _MAX_IMAGE_NESTING_DEPTH:
+        _raise_unsupported_media()
     content_type = _content_type(item)
     if content_type is not None and content_type not in IMAGE_CONTENT_TYPES:
         if content_type in MEDIA_CONTENT_TYPES or content_type not in TEXT_CONTENT_TYPES:
             _raise_unsupported_media()
 
-    explicit_mime = _normalize_image_mime(_first_text((item, IMAGE_MIME_KEYS)))
-    filename = _attachment_filename(item)
+    raw_mime = _first_text((item, IMAGE_MIME_KEYS))
+    if raw_mime is not None:
+        explicit_mime = _normalize_image_mime(raw_mime)
+        if explicit_mime is None:
+            _raise_unsupported_media()
+    else:
+        explicit_mime = fallback_mime
+    filename = _attachment_filename(item) or fallback_filename
 
     for key in IMAGE_DATA_KEYS:
         if key in item:
@@ -440,8 +452,13 @@ def _image_attachment_from_mapping(
             nested_source_path = f"{source_path}.{key}"
             nested = item.get(key)
             if isinstance(nested, Mapping):
-                merged = {**item, **nested}
-                return _image_attachment_from_mapping(merged, source_path=nested_source_path)
+                return _image_attachment_from_mapping(
+                    nested,
+                    source_path=nested_source_path,
+                    fallback_mime=explicit_mime,
+                    fallback_filename=filename,
+                    _depth=_depth + 1,
+                )
             return _image_attachment_from_value(nested, source_path=nested_source_path)
 
     _raise_unsupported_media()
