@@ -390,3 +390,11 @@ a draft GitHub Security Advisory when available; otherwise open a minimal issue 
 private maintainer contact without including exploit details, gateway tokens, device tokens,
 QR payloads, API keys, or raw authorization headers. Public issues are fine for hardening
 requests that do not disclose an active exploit or secret.
+
+## Feedback & Feature Requests
+
+Both humans and AI agents can submit bug reports or feature requests through the unified intake (please do not include personal data, secrets, or credentials):
+
+- Guide & API spec: https://kan.2-38.com/en/feedback
+- Agent skill: https://kan.2-38.com/SKILL.md
+- Public MCP: `https://kan.2-38.com/mcp` (`get_feedback_challenge` → `submit_feedback` with `project: "kandotrun/r1-hermes"`)
