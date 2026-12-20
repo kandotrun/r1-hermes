@@ -413,3 +413,101 @@ def test_interleaved_text_aliases_keep_unicode_order_and_skip_blank_parts():
     )
 
     assert request.message == "東京 から 京都 🚅"
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"image": {"image": {}}},
+        {"content": [{"type": "image", "image": {"mime_type": "image/png"}}]},
+        {
+            "content": [
+                {
+                    "type": "image",
+                    "mediaType": "image/png",
+                    "image": {
+                        "mime_type": "image/tiff",
+                        "data": PUBLIC_TINY_PNG_BASE64,
+                    },
+                }
+            ]
+        },
+        {
+            "content": [
+                {
+                    "type": "image",
+                    "mediaType": "image/png",
+                    "image": {
+                        "file": {
+                            "image_url": {
+                                "mime_type": "image/tiff",
+                                "url": f"data:image/png;base64,{PUBLIC_TINY_PNG_BASE64}",
+                            }
+                        }
+                    },
+                }
+            ]
+        },
+        {
+            "attachments": [
+                {
+                    "type": "image",
+                    "file": {
+                        "image": {
+                            "file": {
+                                "image": {
+                                    "file": {
+                                        "mime_type": "image/png",
+                                        "data": PUBLIC_TINY_PNG_BASE64,
+                                    }
+                                }
+                            }
+                        }
+                    },
+                }
+            ]
+        },
+    ],
+)
+def test_nested_image_mappings_reject_incomplete_or_deeply_nested_shapes_without_recursion_error(
+    params,
+):
+    with pytest.raises(PayloadParseError) as exc_info:
+        parse_chat_send_params(params)
+
+    assert exc_info.value.code == "UNSUPPORTED_MEDIA"
+    assert str(exc_info.value) == "unsupported media content"
+
+
+def test_nested_image_mapping_inherits_outer_metadata_and_prefers_inner_values():
+    request = parse_chat_send_params(
+        {
+            "message": "check photo",
+            "content": [
+                {
+                    "type": "image",
+                    "mediaType": "image/png",
+                    "filename": "outer.png",
+                    "image": {"data": PUBLIC_TINY_PNG_BASE64},
+                },
+                {
+                    "type": "image",
+                    "mediaType": "image/png",
+                    "filename": "outer.png",
+                    "image": {
+                        "mime_type": "image/webp",
+                        "name": "inner.webp",
+                        "data": PUBLIC_TINY_PNG_BASE64,
+                    },
+                },
+            ],
+        }
+    )
+
+    assert len(request.attachments) == 2
+    assert request.attachments[0].mime_type == "image/png"
+    assert request.attachments[0].filename == "outer.png"
+    assert request.attachments[0].source_field == "content.image.data"
+    assert request.attachments[1].mime_type == "image/webp"
+    assert request.attachments[1].filename == "inner.webp"
+    assert request.attachments[1].source_field == "content.image.data"
