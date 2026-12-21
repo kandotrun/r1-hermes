@@ -439,8 +439,10 @@ def _normalize_cli_argv(
             )
         ):
             normalized.append(arg)
-            if index + 1 < len(sub_args) and not _looks_like_known_option(
-                sub_args[index + 1], known_options
+            if (
+                index + 1 < len(sub_args)
+                and sub_args[index + 1] != "--"
+                and not _looks_like_known_option(sub_args[index + 1], known_options)
             ):
                 normalized.append(sub_args[index + 1])
                 index += 2

@@ -1267,3 +1267,10 @@ def test_normalize_cli_argv_stops_at_end_of_options_marker():
     _, subparsers = cli._build_parser()
     argv = ["qr", "--host", "127.0.0.1", "--", "--token", f"-{STRONG_GATEWAY_TOKEN}"]
     assert cli._normalize_cli_argv(argv, subparsers) == argv
+
+
+@pytest.mark.parametrize("option", ["--host", "--ho"])
+def test_normalize_cli_argv_does_not_consume_end_of_options_marker_as_option_value(option):
+    _, subparsers = cli._build_parser()
+    argv = ["qr", option, "--", "--token", "-x"]
+    assert cli._normalize_cli_argv(argv, subparsers) == argv
