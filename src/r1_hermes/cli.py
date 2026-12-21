@@ -10,6 +10,7 @@ import secrets
 import socket
 import stat
 import sys
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from importlib import resources
@@ -368,7 +369,92 @@ def add_install_systemd_user_args(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def main() -> None:
+def _matches_option(arg: str, target: str, known_options: set[str]) -> bool:
+    if arg == target:
+        return True
+    if not arg.startswith("--") or "=" in arg or len(arg) <= 2:
+        return False
+    matches = [opt for opt in known_options if opt.startswith(arg)]
+    return matches == [target]
+
+
+def _looks_like_known_option(arg: str, known_options: set[str]) -> bool:
+    opt = arg.split("=", 1)[0]
+    if opt in known_options:
+        return True
+    if opt.startswith("--") and len(opt) > 2:
+        return any(known.startswith(opt) for known in known_options)
+    return False
+
+
+def _normalize_cli_argv(
+    argv: Sequence[str],
+    subparsers: Mapping[str, argparse.ArgumentParser],
+) -> list[str]:
+    args_list = list(argv)
+    if not args_list or args_list[0] not in subparsers:
+        return args_list
+
+    subparser = subparsers[args_list[0]]
+    known_options = set(subparser._option_string_actions)
+    if "--token" not in known_options:
+        return args_list
+
+    value_options = {
+        opt for opt, action in subparser._option_string_actions.items() if action.nargs != 0
+    }
+    normalized = [args_list[0]]
+    sub_args = args_list[1:]
+    index = 0
+    while index < len(sub_args):
+        arg = sub_args[index]
+        if arg == "--":
+            normalized.extend(sub_args[index:])
+            break
+        if _matches_option(arg, "--token", known_options):
+            if index + 1 < len(sub_args):
+                next_arg = sub_args[index + 1]
+                if (
+                    next_arg.startswith("-")
+                    and next_arg != "--"
+                    and not _looks_like_known_option(next_arg, known_options)
+                ):
+                    normalized.append(f"--token={next_arg}")
+                    index += 2
+                    continue
+            normalized.append(arg)
+            index += 1
+            continue
+        if (
+            "=" not in arg
+            and arg.startswith("-")
+            and (
+                arg in value_options
+                or (
+                    arg.startswith("--")
+                    and len(arg) > 2
+                    and len(matches := [opt for opt in known_options if opt.startswith(arg)]) == 1
+                    and matches[0] in value_options
+                )
+            )
+        ):
+            normalized.append(arg)
+            if (
+                index + 1 < len(sub_args)
+                and sub_args[index + 1] != "--"
+                and not _looks_like_known_option(sub_args[index + 1], known_options)
+            ):
+                normalized.append(sub_args[index + 1])
+                index += 2
+            else:
+                index += 1
+            continue
+        normalized.append(arg)
+        index += 1
+    return normalized
+
+
+def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParser]]:
     parser = argparse.ArgumentParser(prog="r1-hermes")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -498,7 +584,25 @@ def main() -> None:
         help="Print redacted WebSocket frames for compatibility debugging",
     )
 
-    args = parser.parse_args()
+    subparsers = {
+        "serve": serve,
+        "hermes": hermes,
+        "payload": payload,
+        "qr": qr,
+        "revoke": revoke,
+        "rotate": rotate,
+        "cleanup": cleanup,
+        "install-systemd-user": install_systemd,
+        "doctor": doctor,
+        "probe": probe,
+    }
+    return parser, subparsers
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser, subparsers = _build_parser()
+    raw_argv = sys.argv[1:] if argv is None else argv
+    args = parser.parse_args(_normalize_cli_argv(raw_argv, subparsers))
     if args.command == "hermes" and (not math.isfinite(args.timeout) or args.timeout <= 0):
         parser.error("--timeout must be finite and positive")
     if args.command in {"payload", "qr", "probe"}:

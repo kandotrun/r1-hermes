@@ -1109,7 +1109,168 @@ def test_server_command_reports_invalid_concurrency_without_traceback(monkeypatc
 def test_hermes_timeout_reports_usage_error_without_traceback(monkeypatch, capsys, timeout):
     monkeypatch.setattr("sys.argv", ["r1-hermes", "hermes", "--timeout", timeout])
     monkeypatch.delenv("R1_HERMES_GATEWAY_TOKEN", raising=False)
-    with pytest.raises(SystemExit) as exc:
+    with pytest.raises(SystemExit) as exc_info:
         cli.main()
-    assert exc.value.code == 2
+    assert exc_info.value.code == 2
     assert "--timeout must be finite and positive" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        f"-{STRONG_GATEWAY_TOKEN}",
+        f"--{STRONG_GATEWAY_TOKEN}",
+        f"-h{STRONG_GATEWAY_TOKEN}",
+    ],
+)
+def test_qr_command_accepts_leading_hyphen_cli_tokens(monkeypatch, capsys, tmp_path, token):
+    written = []
+
+    def fake_write_qr_png(payload, output_path, *, overwrite=False):
+        written.append({"payload": payload, "output_path": output_path, "overwrite": overwrite})
+        return output_path
+
+    monkeypatch.delenv("R1_HERMES_GATEWAY_TOKEN", raising=False)
+    monkeypatch.setattr(cli, "write_qr_png", fake_write_qr_png)
+    output_path = tmp_path / "pairing.png"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "r1-hermes",
+            "qr",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "18789",
+            "--protocol",
+            "ws",
+            "--token",
+            token,
+            "--output",
+            str(output_path),
+        ],
+    )
+
+    cli.main()
+
+    out = capsys.readouterr().out
+    assert "Wrote secret QR PNG:" in out
+    assert token not in out
+    assert written == [
+        {
+            "payload": (
+                '{"type":"clawdbot-gateway","version":1,"ips":["127.0.0.1"],'
+                f'"port":18789,"token":"{token}","protocol":"ws"}}'
+            ),
+            "output_path": output_path,
+            "overwrite": False,
+        }
+    ]
+
+
+@pytest.mark.parametrize("token", [f"-{STRONG_GATEWAY_TOKEN}", f"--{STRONG_GATEWAY_TOKEN}"])
+def test_payload_probe_and_doctor_accept_leading_hyphen_cli_tokens(
+    monkeypatch, capsys, tmp_path, token
+):
+    monkeypatch.delenv("R1_HERMES_GATEWAY_TOKEN", raising=False)
+
+    monkeypatch.setattr(
+        "sys.argv",
+        ["r1-hermes", "payload", "--host", "127.0.0.1", "--token", token],
+    )
+    cli.main()
+    assert f'"token":"{token}"' in capsys.readouterr().out
+
+    FakeProbeClient.calls = []
+    monkeypatch.setattr(cli, "R1ProbeClient", FakeProbeClient)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "r1-hermes",
+            "probe",
+            "--url",
+            "ws://127.0.0.1:18789/",
+            "--token",
+            token,
+            "--message",
+            "hello",
+        ],
+    )
+    cli.main()
+    assert FakeProbeClient.calls[0]["token"] == token
+    assert "probe ok" in capsys.readouterr().out
+
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "r1-hermes",
+            "doctor",
+            "--state-dir",
+            str(tmp_path / "state"),
+            "--skip-hermes-smoke",
+            "--token",
+            token,
+        ],
+    )
+    cli.main()
+    doctor_out = capsys.readouterr().out
+    assert "[PASS] R1_HERMES_GATEWAY_TOKEN: present; value redacted and not printed" in doctor_out
+    assert token not in doctor_out
+
+
+@pytest.mark.parametrize(
+    "following",
+    ["--output", "--out", "--host", "-h", "--", "--output=out.png"],
+)
+def test_missing_token_before_known_flag_still_errors(monkeypatch, capsys, tmp_path, following):
+    monkeypatch.delenv("R1_HERMES_GATEWAY_TOKEN", raising=False)
+    argv = ["r1-hermes", "qr", "--host", "127.0.0.1", "--token", following]
+    if following not in {"--output", "--out", "--output=out.png"}:
+        argv.extend(["--output", str(tmp_path / "pairing.png")])
+    elif following in {"--output", "--out"}:
+        argv.append(str(tmp_path / "pairing.png"))
+    monkeypatch.setattr("sys.argv", argv)
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    assert "argument --token: expected one argument" in capsys.readouterr().err
+
+
+def test_weak_leading_hyphen_cli_token_is_rejected_without_echoing_value(monkeypatch, tmp_path):
+    weak_token = "-weak-token-123"
+    monkeypatch.delenv("R1_HERMES_GATEWAY_TOKEN", raising=False)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "r1-hermes",
+            "qr",
+            "--host",
+            "127.0.0.1",
+            "--token",
+            weak_token,
+            "--output",
+            str(tmp_path / "pairing.png"),
+        ],
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    error = str(exc_info.value)
+    assert "gateway token strength" in error
+    assert weak_token not in error
+
+
+def test_normalize_cli_argv_stops_at_end_of_options_marker():
+    _, subparsers = cli._build_parser()
+    argv = ["qr", "--host", "127.0.0.1", "--", "--token", f"-{STRONG_GATEWAY_TOKEN}"]
+    assert cli._normalize_cli_argv(argv, subparsers) == argv
+
+
+@pytest.mark.parametrize("option", ["--host", "--ho"])
+def test_normalize_cli_argv_does_not_consume_end_of_options_marker_as_option_value(option):
+    _, subparsers = cli._build_parser()
+    argv = ["qr", option, "--", "--token", "-x"]
+    assert cli._normalize_cli_argv(argv, subparsers) == argv
