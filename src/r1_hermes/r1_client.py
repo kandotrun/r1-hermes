@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -69,6 +70,15 @@ class R1ProbeClient:
     dump_frames: bool = False
     frame_sink: Callable[[str], None] | None = None
 
+    def __post_init__(self) -> None:
+        if (
+            isinstance(self.timeout_seconds, bool)
+            or not isinstance(self.timeout_seconds, (int, float))
+            or not math.isfinite(self.timeout_seconds)
+            or self.timeout_seconds <= 0
+        ):
+            raise ValueError("timeout_seconds must be finite and positive")
+
     async def send_message(self, message: str, *, session_key: str = "main") -> R1ProbeResult:
         if self.connect_method not in CONNECT_METHODS:
             raise R1ProbeError("unsupported connect method")
@@ -102,8 +112,13 @@ class R1ProbeClient:
                 if not hello.get("ok"):
                     self._dump_frame("recv", hello)
                     raise R1ProbeError(_error_text(hello, secret_values=(self.token,)))
-                device_token = str(
-                    ((hello.get("payload") or {}).get("auth") or {}).get("deviceToken") or ""
+                hello_payload = _as_mapping(hello.get("payload"))
+                hello_auth = _as_mapping(hello_payload.get("auth"))
+                raw_device_token = hello_auth.get("deviceToken")
+                device_token = (
+                    raw_device_token
+                    if isinstance(raw_device_token, str) and raw_device_token.strip()
+                    else ""
                 )
                 if not device_token:
                     self._dump_frame("recv", hello)
@@ -133,10 +148,15 @@ class R1ProbeClient:
                     raise R1ProbeError(_error_text(ack, secret_values=(self.token, device_token)))
                 event = await self._receive_chat_event(ws, secret_values=(device_token,))
                 response_text = _extract_response_text(event)
+                ack_payload = _as_mapping(ack.get("payload"))
+                raw_run_id = ack_payload.get("runId")
+                effective_run_id = (
+                    raw_run_id if isinstance(raw_run_id, str) and raw_run_id else run_id
+                )
                 return R1ProbeResult(
                     connected=True,
                     device_token=device_token,
-                    run_id=str((ack.get("payload") or {}).get("runId") or run_id),
+                    run_id=effective_run_id,
                     response_text=response_text,
                     raw_ack=ack,
                     raw_event=event,
@@ -149,7 +169,7 @@ class R1ProbeClient:
             frame = await self._receive_json(ws)
             self._dump_frame("recv", frame, secret_values=secret_values)
             if frame.get("type") == "event" and frame.get("event") == "chat":
-                payload = frame.get("payload") or {}
+                payload = _as_mapping(frame.get("payload"))
                 state = str(payload.get("state") or "")
                 if state == "error":
                     raise R1ProbeError(
@@ -185,7 +205,10 @@ class R1ProbeClient:
         except TimeoutError as exc:
             raise R1ProbeError("timed out waiting for gateway response") from exc
         if msg.type == WSMsgType.TEXT:
-            data = msg.json()
+            try:
+                data = msg.json()
+            except ValueError as exc:
+                raise R1ProbeError("gateway sent invalid JSON") from exc
             if isinstance(data, dict):
                 return data
             raise R1ProbeError("gateway sent non-object JSON")
@@ -255,28 +278,54 @@ def aiohttp_timeout(seconds: float):
     return ClientTimeout(total=seconds, sock_connect=seconds, sock_read=seconds)
 
 
+def _as_mapping(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _format_error_field(
+    raw_error: Any,
+    *,
+    default_code: str,
+    default_message: str,
+    secret_values: tuple[str, ...] = (),
+) -> str:
+    if isinstance(raw_error, dict):
+        code = str(raw_error.get("code") or default_code)
+        message = str(raw_error.get("message") or default_message)
+    elif isinstance(raw_error, str) and raw_error.strip():
+        code = default_code
+        message = raw_error.strip()
+    else:
+        code = default_code
+        message = default_message
+    return f"{code}: {_redact_text(message, secret_values=secret_values)}"
+
+
 def _error_text(frame: dict[str, Any], *, secret_values: tuple[str, ...] = ()) -> str:
-    error = frame.get("error") or {}
-    code = str(error.get("code") or "ERROR")
-    message = _redact_text(
-        str(error.get("message") or "request failed"), secret_values=secret_values
+    return _format_error_field(
+        frame.get("error"),
+        default_code="ERROR",
+        default_message="request failed",
+        secret_values=secret_values,
     )
-    return f"{code}: {message}"
 
 
 def _chat_event_error_text(frame: dict[str, Any], *, secret_values: tuple[str, ...] = ()) -> str:
-    payload = frame.get("payload") or {}
-    error = payload.get("error") or {}
-    code = str(error.get("code") or "CHAT_RUN_FAILED")
-    message = _redact_text(
-        str(error.get("message") or "chat run failed"), secret_values=secret_values
+    payload = _as_mapping(frame.get("payload"))
+    return _format_error_field(
+        payload.get("error"),
+        default_code="CHAT_RUN_FAILED",
+        default_message="chat run failed",
+        secret_values=secret_values,
     )
-    return f"{code}: {message}"
 
 
 def _extract_response_text(event: dict[str, Any]) -> str:
-    message = (event.get("payload") or {}).get("message") or {}
-    content = message.get("content") or []
+    payload = _as_mapping(event.get("payload"))
+    message = _as_mapping(payload.get("message"))
+    content = message.get("content")
+    if not isinstance(content, list):
+        return ""
     parts: list[str] = []
     for item in content:
         if isinstance(item, dict) and item.get("type") == "text":
