@@ -490,3 +490,134 @@ async def test_probe_client_handles_non_dict_connect_payload_and_non_list_conten
         assert result.run_id.startswith("probe-")
     finally:
         await runner.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_probe_client_redacts_error_code_and_hides_malformed_auth_dumps(unused_tcp_port):
+    mode = "error_code"
+
+    async def ws_handler(request):
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        await ws.send_json({"type": "event", "event": "connect.challenge", "payload": {}})
+        connect = await ws.receive_json()
+        if mode == "error_code":
+            await ws.send_json(
+                {
+                    "type": "res",
+                    "id": connect["id"],
+                    "ok": False,
+                    "error": {"code": DUMMY_GATEWAY_TOKEN, "message": "denied"},
+                }
+            )
+        elif mode == "list_device_token":
+            await ws.send_json(
+                {
+                    "type": "res",
+                    "id": connect["id"],
+                    "ok": True,
+                    "payload": {
+                        "auth": {"deviceToken": [ISSUED_DEVICE_TOKEN]},
+                        "debug": f"issued {[ISSUED_DEVICE_TOKEN]}",
+                    },
+                }
+            )
+        else:
+            await ws.send_json(
+                {
+                    "type": "res",
+                    "id": connect["id"],
+                    "ok": True,
+                    "payload": {"auth": ISSUED_DEVICE_TOKEN},
+                }
+            )
+        await ws.close()
+        return ws
+
+    app = web.Application()
+    app.router.add_get("/", ws_handler)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", unused_tcp_port)
+    await site.start()
+    try:
+        frames: list[str] = []
+        client = R1ProbeClient(
+            url=f"ws://127.0.0.1:{unused_tcp_port}/",
+            token=DUMMY_GATEWAY_TOKEN,
+            timeout_seconds=1,
+            dump_frames=True,
+            frame_sink=frames.append,
+        )
+
+        with pytest.raises(R1ProbeError) as exc_info:
+            await client.send_message("hello")
+        assert str(exc_info.value) == "[REDACTED]: denied"
+        assert DUMMY_GATEWAY_TOKEN not in str(exc_info.value)
+
+        frames.clear()
+        mode = "list_device_token"
+        with pytest.raises(R1ProbeError, match="deviceToken"):
+            await client.send_message("hello")
+        assert ISSUED_DEVICE_TOKEN not in str(frames)
+
+        frames.clear()
+        mode = "string_auth"
+        with pytest.raises(R1ProbeError, match="deviceToken"):
+            await client.send_message("hello")
+        assert ISSUED_DEVICE_TOKEN not in str(frames)
+
+        redacted = redact_frame_secrets({"payload": {"auth": ISSUED_DEVICE_TOKEN}})
+        assert redacted == {"payload": {"auth": "[REDACTED]"}}
+    finally:
+        await runner.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_probe_client_rejects_malformed_chat_event_payload_and_state(unused_tcp_port):
+    mode = "bad_payload"
+
+    async def ws_handler(request):
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        await ws.send_json({"type": "event", "event": "connect.challenge", "payload": {}})
+        connect = await ws.receive_json()
+        await ws.send_json(
+            {
+                "type": "res",
+                "id": connect["id"],
+                "ok": True,
+                "payload": {"auth": {"deviceToken": ISSUED_DEVICE_TOKEN}},
+            }
+        )
+        chat = await ws.receive_json()
+        await ws.send_json(
+            {"type": "res", "id": chat["id"], "ok": True, "payload": {"runId": "r-1"}}
+        )
+        if mode == "bad_payload":
+            await ws.send_json({"type": "event", "event": "chat", "payload": "unexpected-string"})
+        else:
+            await ws.send_json({"type": "event", "event": "chat", "payload": {"state": 123}})
+        await ws.close()
+        return ws
+
+    app = web.Application()
+    app.router.add_get("/", ws_handler)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", unused_tcp_port)
+    await site.start()
+    try:
+        client = R1ProbeClient(
+            url=f"ws://127.0.0.1:{unused_tcp_port}/",
+            token=DUMMY_GATEWAY_TOKEN,
+            timeout_seconds=1,
+        )
+        with pytest.raises(R1ProbeError, match="chat event payload must be an object"):
+            await client.send_message("hello")
+
+        mode = "bad_state"
+        with pytest.raises(R1ProbeError, match="chat event state must be a string"):
+            await client.send_message("hello")
+    finally:
+        await runner.cleanup()

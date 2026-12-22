@@ -13,6 +13,7 @@ from aiohttp import ClientSession, WSMsgType
 CONNECT_METHODS = {"connect", "gateway.connect"}
 CONNECT_ACK_EVENTS = {"connect.ok", "node.pair.approved"}
 AUTH_SECRET_KEYS = {"token", "authToken", "gatewayToken", "deviceToken", "bearerToken"}
+AUTH_CONTEXT_KEYS = {"auth"}
 CONTENT_SECRET_KEYS = {
     "message",
     "text",
@@ -121,7 +122,6 @@ class R1ProbeClient:
                     else ""
                 )
                 if not device_token:
-                    self._dump_frame("recv", hello)
                     raise R1ProbeError("connect response did not include deviceToken")
                 self._dump_frame("recv", hello, secret_values=(device_token,))
 
@@ -169,8 +169,17 @@ class R1ProbeClient:
             frame = await self._receive_json(ws)
             self._dump_frame("recv", frame, secret_values=secret_values)
             if frame.get("type") == "event" and frame.get("event") == "chat":
-                payload = _as_mapping(frame.get("payload"))
-                state = str(payload.get("state") or "")
+                raw_payload = frame.get("payload")
+                if raw_payload is not None and not isinstance(raw_payload, dict):
+                    raise R1ProbeError("chat event payload must be an object")
+                payload = raw_payload or {}
+                raw_state = payload.get("state")
+                if raw_state is None:
+                    state = ""
+                elif isinstance(raw_state, str):
+                    state = raw_state
+                else:
+                    raise R1ProbeError("chat event state must be a string")
                 if state == "error":
                     raise R1ProbeError(
                         _chat_event_error_text(
@@ -240,6 +249,7 @@ def _redact_frame_secrets(
         for key, child in value.items():
             if (
                 key in AUTH_SECRET_KEYS
+                or (key in AUTH_CONTEXT_KEYS and not isinstance(child, dict))
                 or key in DEVICE_SECRET_KEYS
                 or (key == "id" and parent_key in DEVICE_CONTEXT_KEYS)
                 or (key in DEVICE_CONTEXT_KEYS and isinstance(child, str))
@@ -298,7 +308,9 @@ def _format_error_field(
     else:
         code = default_code
         message = default_message
-    return f"{code}: {_redact_text(message, secret_values=secret_values)}"
+    redacted_code = _redact_text(code, secret_values=secret_values)
+    redacted_message = _redact_text(message, secret_values=secret_values)
+    return f"{redacted_code}: {redacted_message}"
 
 
 def _error_text(frame: dict[str, Any], *, secret_values: tuple[str, ...] = ()) -> str:
